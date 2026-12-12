@@ -1,0 +1,1 @@
+{"prometheus":"http://127.0.0.1:9090","desk":"http://127.0.0.1:8080","queries":{"REPLACE_WITH_REGISTERED_DEVICE":"probe_success{instance=\"REPLACE_WITH_MONITORED_INSTANCE\"}"}}

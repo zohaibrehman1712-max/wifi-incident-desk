@@ -1,0 +1,9 @@
+data/
+.env*
+.netlify/
+node_modules/
+__pycache__/
+*.sqlite*
+.DS_Store
+/web/
+/netlify/functions/desk.mjs

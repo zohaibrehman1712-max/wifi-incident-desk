@@ -1,0 +1,32 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {dispatch} from './hosted.mjs';
+import {randomBytes} from 'node:crypto';
+test('Netlify incident lifecycle with conditional storage',async()=>{
+ let data=null;
+ const store={getWithMetadata:async()=>structuredClone(data),setJSON:async(k,obj,opt)=>{
+   if(data?opt.onlyIfMatch!==data.etag:!opt.onlyIfNew)return {modified:false};
+   data={data:structuredClone(obj),etag:randomBytes(8).toString('hex')};
+   return {modified:true};
+ }};
+ const env={DESK_INITIAL_PASSWORD:randomBytes(18).toString('hex'),DESK_FEED_KEY:randomBytes(16).toString('hex')};
+ const call=async (name,body,headers={})=>dispatch(new Request('https://local/api/'+name,{method:body?'POST':'GET',body:JSON.stringify(body),headers:{'Content-Type':'application/json',...headers}}),store,env);
+ await assert.rejects(call('board'));
+ const login=await call('login',{name:'admin',password:env.DESK_INITIAL_PASSWORD});
+ const auth={cookie:login.headers.get('set-cookie').split(';')[0]};
+ for(const room of ['204','208'])await call('inventory',{room,ap:'AP'+room,switch:'S'},auth);
+ const feed=(status,time)=>call('telemetry',{device:'S',status,observed_at:time},{authorization:'Bearer '+env.DESK_FEED_KEY});
+ await feed('offline',Date.now()/1000-2);
+ const report=room=>call('report',{room,message:'no service',lang:'en',receipt:room.repeat(12)});
+ await Promise.all([report('204'),report('208'),report('204')]);
+ const board=async()=> (await call('board',undefined,auth)).json();
+ const first=await board();assert.equal(first.tickets.length,1);assert.equal(first.tickets[0].reports.length,2);
+ assert.equal(JSON.stringify(first).includes('204'.repeat(12)),false);
+ await feed('online',Date.now()/1000);
+ const id=first.tickets[0].id;
+ await assert.rejects(call('ticket',{id,action:'close'},auth));
+ for(const [room,action] of [['204','working'],['208','offline']])await call('respond',{action},{'x-receipt':room.repeat(12)});
+ await call('ticket',{id,action:'close'},auth);
+ assert.deepEqual((await board()).tickets.map(t=>t.stage),['open','closed']);
+ await call('logout',{},auth);await assert.rejects(call('board',undefined,auth));
+});
